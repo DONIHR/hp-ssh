@@ -1,0 +1,13 @@
+# kunci & data lokal HP
+*.pem
+tunnel_key
+tunnel_key.pub
+known_hosts
+.hp-ssh/
+*.log
+
+# token / rahasia
+*.token
+.env
+.env.*
+secrets/
