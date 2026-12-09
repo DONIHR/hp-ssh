@@ -78,6 +78,37 @@ git add . && git commit -m "awal"
 gh repo create proyek --public --source=. --push
 ```
 
+## Kalau `curl` error "cannot locate symbol"
+
+Gejala:
+
+```
+CANNOT LINK EXECUTABLE "curl": cannot locate symbol
+"SSL_set_quic_tls_early_data_enabled" referenced by ".../libcurl.so"
+```
+
+Artinya `libcurl` sudah versi baru tapi `openssl` di Termux masih lama, jadi
+libcurl mencari simbol SSL yang belum ada. Ini **bukan** kesalahan skrip.
+
+Perbaikan (satu kali, butuh internet):
+
+```bash
+apt update
+apt install --reinstall openssl
+curl --version | head -1
+```
+
+Kalau `apt` ikut bermasalah, pakai jalur manual:
+
+```bash
+cd /tmp
+apt download openssl
+apt install --reinstall ./openssl_*_aarch64.deb
+```
+
+`apt` sendiri tidak terpengaruh karena memakai GnuTLS, bukan libcurl — jadi
+perbaikan ini selalu bisa dijalankan.
+
 ## Hal penting
 
 **Root di sini bukan root Android.** Kamu dapat `uid=0` di dalam Ubuntu (proot),
