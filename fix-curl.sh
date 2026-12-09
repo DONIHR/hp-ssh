@@ -46,14 +46,18 @@ apt update 2>&1 | tail -3
 
 # 2. pasang ulang openssl -> menyediakan simbol SSL yang hilang
 info "memasang ulang openssl…"
-if apt install -y --reinstall openssl 2>&1 | tail -4; then
+# PIPESTATUS: tanpa ini kegagalan apt tertutup oleh 'tail' dan fallback tak jalan
+apt install -y --reinstall openssl 2>&1 | tail -4
+APTRC=${PIPESTATUS[0]}
+if [ "$APTRC" -eq 0 ]; then
   :
 else
-  warn "cara apt gagal, mencoba unduh manual…"
-  cd /tmp || exit 1
-  rm -f openssl_*_aarch64.deb 2>/dev/null
+  warn "cara apt gagal (kode $APTRC), mencoba unduh manual…"
+  DL=$(mktemp -d /tmp/openssl-fix.XXXXXX) || { err "tidak bisa membuat direktori sementara"; exit 1; }
+  cd "$DL" || exit 1
   if apt download openssl 2>&1 | tail -2; then
-    DEB=$(ls -1 openssl_*_*.deb 2>/dev/null | head -1)
+    # nama berkas memakai titik dua versi, mis. openssl_1:3.6.5_aarch64.deb
+    DEB=$(ls -1 openssl_*.deb 2>/dev/null | head -1)
     if [ -n "$DEB" ]; then
       info "memasang $DEB…"
       dpkg -i "$DEB" 2>&1 | tail -3
