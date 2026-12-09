@@ -7,8 +7,9 @@ layaknya VPS:
 ssh root@hp.dnstoreid.app -p 2202
 ```
 
-Di dalamnya ada **Ubuntu 24.04** lengkap dengan `git` dan `gh` (GitHub CLI),
-jadi kamu bisa bikin repo baru dan upload file langsung dari HP.
+Di dalamnya ada **Ubuntu** (versi mengikuti yang dipasang `proot-distro`)
+lengkap dengan `git` dan `gh` (GitHub CLI), jadi kamu bisa bikin repo baru dan
+upload file langsung dari HP.
 
 ```
 HP lain / laptop              VPS (relay)              HP kamu (Termux)
@@ -36,16 +37,40 @@ Buka Termux, lalu:
 ```bash
 pkg install curl -y
 curl -sL https://raw.githubusercontent.com/DONIHR/hp-ssh/main/setup.sh -o setup.sh
+grep -m1 VERSION= setup.sh     # pastikan versi terbaru
+bash setup.sh
+```
+
+Kalau `raw.githubusercontent.com` diblokir operator, pakai `wget`:
+
+```bash
+wget -qO setup.sh https://raw.githubusercontent.com/DONIHR/hp-ssh/main/setup.sh
 bash setup.sh
 ```
 
 Skrip akan:
 
 1. memasang paket Termux (`openssh`, `proot-distro`, `autossh`, `git`, `gh`)
-2. memasang **Ubuntu 24.04** di dalam Termux
+2. memasang **Ubuntu** di dalam Termux
 3. memasang OpenSSH + `git` + GitHub CLI di Ubuntu
 4. **membuat kunci SSH baru di HP ini** (kunci privat tidak pernah keluar dari HP)
 5. menulis skrip `start` / `stop` / `status` / `test` / `boot`
+
+Skrip mendeteksi sendiri letak rootfs: `containers/<nama>/rootfs` (proot-distro
+baru) atau `installed-rootfs/<nama>` (lama).
+
+## Kalau gagal
+
+Jalankan diagnosa, lalu kirim seluruh outputnya:
+
+```bash
+curl -sL https://raw.githubusercontent.com/DONIHR/hp-ssh/main/cek.sh -o cek.sh
+bash cek.sh
+```
+
+`cek.sh` menampilkan: paket terpasang, kesehatan `curl`, **layout rootfs yang
+dipakai**, isi `sshd_hp.conf` beserta ukurannya, status service, public key, dan
+log terakhir.
 
 Di akhir, skrip menampilkan **public key** milik HP-mu. Kirim baris itu ke
 admin relay (VPS) untuk dipasang. Setelah dipasang, jalankan:
