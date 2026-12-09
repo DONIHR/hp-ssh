@@ -5,7 +5,10 @@ BASE="$HOME/router-hp"; LOG="$HOME/router-run.log"; PIDF="$HOME/router-run.pid"
 PORT=20128
 APP=/opt/9router
 
-alive(){ [ -f "$PIDF" ] && p=$(cat "$PIDF" 2>/dev/null) && [ -n "$p" ] && [ -d "/proc/$p" ]; }
+# Hidup = proses cli.js 9router benar-benar ada (pidfile bisa basi setelah proot restart).
+alive(){ pgrep -f 'cli.js -p 20128' >/dev/null 2>&1; }
+# pid nyata (proses pembungkus proot yang memuat cli.js)
+rpid(){ pgrep -f 'cli.js -p 20128' | head -1; }
 h(){ curl -s -o /dev/null -w '%{http_code}' --max-time 6 "http://127.0.0.1:$PORT$1" 2>/dev/null; }
 
 case "${1:-}" in
@@ -31,7 +34,7 @@ case "${1:-}" in
     proot-distro login ubuntu -- /bin/sh -c 'for d in /proc/[0-9]*; do c=$(tr "\0" " " < $d/cmdline 2>/dev/null); case "$c" in *9router*cli.js*) kill ${d#/proc/} 2>/dev/null;; esac; done' >/dev/null 2>&1 || true
     ;;
   status)
-    alive && echo "proses : HIDUP pid $(cat "$PIDF")" || echo "proses : MATI"
+    alive && echo "proses : HIDUP pid $(rpid)" || echo "proses : MATI"
     echo "lokal  : http://127.0.0.1:$PORT $(h /)"
     echo "publik : $(curl -s -o /dev/null -w '%{http_code}' --max-time 10 https://rout-hp.dnstoreid.app/ 2>/dev/null)"
     echo "--- log 12 ---"; tail -n 12 "$LOG" 2>/dev/null
