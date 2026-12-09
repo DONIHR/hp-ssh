@@ -12,7 +12,7 @@
 # ══════════════════════════════════════════════════════════════════════════
 set -u
 
-VERSION="2.5"
+VERSION="2.7"
 DOMAIN="hp.dnstoreid.app"
 VPS_HOST="81.27.101.10"
 VPS_USER="hptunnel"
@@ -147,11 +147,12 @@ setup_distro(){
     export DEBIAN_FRONTEND=noninteractive TMPDIR=/tmp
     printf "#!/bin/sh\nexit 101\n" > /usr/sbin/policy-rc.d
     chmod +x /usr/sbin/policy-rc.d
-    mkdir -p /run/sshd /var/log /var/run
+    # /etc/ssh WAJIB ada sebelum konfigurasi ditulis, dan /run/sshd untuk privsep
+    mkdir -p /etc/ssh /run/sshd /var/run/sshd /var/log
 
     if ! dpkg -s openssh-server >/dev/null 2>&1; then
       apt-get update -qq >/dev/null 2>&1 || true
-      mkdir -p /run/sshd
+      mkdir -p /etc/ssh /run/sshd
       apt-get install -y --no-install-recommends openssh-server passwd \
         >/dev/null 2>&1 || true
     fi
@@ -164,6 +165,13 @@ setup_distro(){
       fi
       dpkg --configure -a >/dev/null 2>&1 || true
       /var/lib/dpkg/info/openssh-server.postinst configure >/dev/null 2>&1 || true
+    fi
+
+    # privsep user sshd wajib ada walau postinst dikira berhasil
+    mkdir -p /run/sshd /var/run/sshd
+    if ! id sshd >/dev/null 2>&1; then
+      groupadd -f -g 74 sshd 2>/dev/null || true
+      useradd -g sshd -u 74 -s /usr/sbin/nologin -d /run/sshd sshd 2>/dev/null || true
     fi
 
     [ -x /usr/sbin/sshd ]       || { echo "GAGAL: /usr/sbin/sshd tidak ada";  exit 1; }
@@ -202,9 +210,18 @@ setup_distro(){
 # ─────────────────── 4. konfigurasi sshd + password root ──────────────
 configure_sshd(){
   local rd="$PREFIX/var/lib/proot-distro/installed-rootfs/$DISTRO"
-  mkdir -p "$rd/run/sshd" "$rd/var/run/sshd"
+  # /etc/ssh harus ada SEBELUM penulisan konfigurasi — di rootfs yang belum
+  # pernah memasang openssh-server, direktori ini belum ada.
+  mkdir -p "$rd/etc/ssh" "$rd/run/sshd" "$rd/var/run/sshd" \
+           || die "tidak bisa menulis ke rootfs: $rd"
+  [ -d "$rd/etc/ssh" ] || die "direktori sshd tidak terbentuk: $rd/etc/ssh"
 
-  cat > "$rd/etc/ssh/sshd_hp.conf" <<CONF
+  # beri tahu versi Ubuntu yang benar-benar terpasang (bisa 24.04 atau lebih baru)
+  if [ -r "$rd/etc/os-release" ]; then
+    info "rootfs: $(grep -m1 '^PRETTY_NAME=' "$rd/etc/os-release" | cut -d'"' -f2)"
+  fi
+
+  cat > "$rd/etc/ssh/sshd_hp.conf" <<CONF || die "gagal menulis sshd_hp.conf"
 Port $LOCAL_PORT
 ListenAddress 127.0.0.1
 HostKey /etc/ssh/ssh_host_ed25519_key
@@ -233,11 +250,37 @@ Subsystem sftp internal-sftp
 LogLevel INFO
 CONF
 
-  proot-distro login "$DISTRO" -- /bin/bash -lc "echo 'root:$ROOT_PASS' | chpasswd" \
-    || die "gagal mengatur password root"
+  # pastikan benar-benar tertulis, bukan berkas kosong
+  if [ ! -s "$rd/etc/ssh/sshd_hp.conf" ]; then
+    die "sshd_hp.conf kosong setelah ditulis: $rd/etc/ssh/sshd_hp.conf"
+  fi
 
-  proot-distro login "$DISTRO" -- /usr/sbin/sshd -t -f /etc/ssh/sshd_hp.conf \
-    || die "konfigurasi sshd tidak valid"
+  # Password root: chpasswd bisa gagal bila modul PAM belum lengkap
+  # (terjadi di Ubuntu baru saat rootfs belum punya libpam-modules).
+  # Fallback: tulis hash langsung ke /etc/shadow.
+  if ! proot-distro login "$DISTRO" -- /bin/bash -lc "echo 'root:$ROOT_PASS' | chpasswd" 2>/dev/null; then
+    warn "chpasswd gagal, menulis hash langsung ke /etc/shadow…"
+    local hash
+    hash=$(proot-distro login "$DISTRO" -- /bin/bash -lc "openssl passwd -6 '$ROOT_PASS' 2>/dev/null || python3 -c \"import crypt;print(crypt.crypt('$ROOT_PASS','\\\$6\\\$' + __import__('os').urandom(8).hex()))\" 2>/dev/null" 2>/dev/null | tr -d '\r' | tail -1)
+    if [ -n "$hash" ]; then
+      printf 'root:%s\n' "$hash" > "$rd/etc/shadow.new"
+      awk -v h="root:$hash" 'BEGIN{split(h,a,":"); got=a[2]} $0 ~ /^root:/{split($0,b,":"); print "root:" got ":" b[3] ":" b[4] ":" b[5] ":" b[6] ":" b[7] ":" b[8] ":" b[9]; next} {print}' \
+        "$rd/etc/shadow" > "$rd/etc/shadow.tmp" && mv "$rd/etc/shadow.tmp" "$rd/etc/shadow"
+      chmod 640 "$rd/etc/shadow"
+      rm -f "$rd/etc/shadow.new"
+      ok "password root ditulis langsung ke /etc/shadow"
+    else
+      die "gagal mengatur password root (chpasswd dan hash manual gagal)"
+    fi
+  fi
+
+  local sshdt
+  sshdt=$(proot-distro login "$DISTRO" -- /usr/sbin/sshd -t -f /etc/ssh/sshd_hp.conf 2>&1)
+  if [ -n "$sshdt" ] || ! proot-distro login "$DISTRO" -- /usr/sbin/sshd -t -f /etc/ssh/sshd_hp.conf >/dev/null 2>&1; then
+    warn "---- pesan sshd -t ----"
+    printf '%s\n' "$sshdt" | sed 's/^/     /'
+    die "konfigurasi sshd tidak valid"
+  fi
 
   ok "sshd: 127.0.0.1:$LOCAL_PORT · user root · password aktif"
 }
