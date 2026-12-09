@@ -3,7 +3,7 @@
 # Idempoten: aman dijalankan ulang. Tidak menyimpan token di repo/skrip.
 set -Eeuo pipefail
 
-VERSION="2026.06.09-cf3"
+VERSION="2026.06.09-cf4"
 BASE="$HOME/hp-vps"
 DISTRO="ubuntu"
 PORT="7681"
@@ -308,10 +308,9 @@ else
   . "$CREDS_FILE"
   : "${WEB_USER:?}" "${WEB_PASS:?}"
   msg "Mulai ttyd di 127.0.0.1:$PORT ..."
-  # ttyd melayani shell Ubuntu proot sebagai 'vps'
-  # -W wajib untuk ttyd >=1.7.4 (default read-only). tanpa -W halaman terbuka tapi tidak bisa diketik.
+  # -W wajib untuk ttyd >=1.7.4 (default read-only). ttyd menjalankan launcher yg selalu ada output.
   nohup ttyd -W -i 127.0.0.1 -p "$PORT" -c "${WEB_USER}:${WEB_PASS}" \
-    proot-distro login "$DISTRO" >>"$LOG" 2>&1 &
+    "$BASE/shell.sh" >>"$LOG" 2>&1 &
   echo $! > "$TTYD_PID"
   if wait_port "$PORT" 20; then
     msg "ttyd listen (pid $(cat "$TTYD_PID"))"
@@ -469,6 +468,44 @@ PASS
   chmod 700 "$BASE/pass.sh"
 }
 
+write_shell(){
+  cat > "$BASE/shell.sh" << 'SHELL_S'
+#!/data/data/com.termux/files/usr/bin/bash
+# Launcher terminal web. Selalu menghasilkan output (tidak pernah halaman kosong).
+BASE="$HOME/hp-vps"
+DISTRO="ubuntu"
+clear 2>/dev/null || true
+printf 'HP-VPS web terminal\n'
+printf 'waktu : %s\n' "$(date '+%Y-%m-%d %H:%M:%S')"
+printf 'user  : %s\n' "$(whoami 2>/dev/null || echo -)"
+printf -- '----------------------------------------------\n'
+if [ -f "$BASE/.debug" ]; then
+  printf 'LOG (%s) - 30 baris akhir:\n' "$BASE/hp-vps.log"
+  tail -n 30 "$BASE/hp-vps.log" 2>/dev/null || echo '(belum ada log)'
+  printf -- '----------------------------------------------\n'
+  printf 'hapus ~/hp-vps/.debug untuk mematikan tampilan log ini\n'
+  printf -- '----------------------------------------------\n'
+fi
+printf 'buka beberapa perintah di bawah bila shell tampak kosong.\n'
+printf '\n'
+if command -v proot-distro >/dev/null 2>&1; then
+  printf '[..] masuk Ubuntu (proot)...\n'
+  if proot-distro login "$DISTRO" -- /bin/bash -l; then
+    exit 0
+  fi
+  printf '\n[!] login Ubuntu gagal. pesan di atas penyebabnya.\n'
+else
+  printf '[!] proot-distro tidak ada.\n'
+fi
+printf '[i] fallback: masuk shell Termux.\n\n'
+exec bash -l
+SHELL_S
+  chmod 700 "$BASE/shell.sh"
+  msg "Launcher terminal ditulis: $BASE/shell.sh"
+  : > "$BASE/.debug"
+  chmod 600 "$BASE/.debug" 2>/dev/null || true
+}
+
 write_boot(){
   mkdir -p "$HOME/.termux/boot"
   cat > "$BOOT" << 'BOOT'
@@ -493,6 +530,7 @@ main(){
   step_ubuntu
   step_token
   step_password
+  write_shell
   write_start
   write_stop
   write_status
