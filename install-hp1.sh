@@ -109,7 +109,17 @@ ssh-keygen -A || true
 echo "Ubuntu setup selesai. User: $VPS_USER, SSH port: 2222"
 EOS
 chmod +x "$ROOTFS/root/setup-ubuntu.sh"
-proot-distro login ubuntu -- bash /root/setup-ubuntu.sh
+# proot-distro mengunci container kalau ada sesi login lain yang masih jalan
+# (Error: container 'ubuntu' is busy). Matikan sesi lama dulu, lalu coba lagi.
+echo "Menutup sesi login Ubuntu lama kalau ada..."
+pkill -f "proot-distro.*ubuntu" 2>/dev/null || true
+sleep 2
+if ! proot-distro login ubuntu -- bash /root/setup-ubuntu.sh; then
+  echo "Login pertama gagal (kemungkinan masih busy), coba matikan lagi dan ulangi..."
+  pkill -9 -f proot 2>/dev/null || true
+  sleep 2
+  proot-distro login ubuntu -- bash /root/setup-ubuntu.sh
+fi
 rm -f "$ROOTFS/root/setup-ubuntu.sh"
 
 # 5. Install cloudflared di Termux
