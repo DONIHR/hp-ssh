@@ -5,8 +5,8 @@
 #   ENV_URL=https://dl.dnstoreid.app/__dl/hp/xxxx.env bash install-bot-hp.sh
 set -Eeuo pipefail
 
-VERSION="bot-hp-1"
-TARBALL="${TARBALL_URL:-https://dl.dnstoreid.app/__dl/hp/bot-hp.tar.gz}"
+VERSION="bot-hp-2"
+TARBALL="${TARBALL_URL:-https://dl.dnstoreid.app/__dl/hp/bot-hp2.tar.gz}"
 ENV_URL="${ENV_URL:?ENV_URL wajib (URL .env rahasia)}"
 NODE_VER="${NODE_VER:-v22.12.0}"
 DISTRO="ubuntu"
