@@ -12,7 +12,7 @@
 # ══════════════════════════════════════════════════════════════════════════
 set -u
 
-VERSION="2.8"
+VERSION="2.9"
 DOMAIN="hp.dnstoreid.app"
 VPS_HOST="81.27.101.10"
 VPS_USER="hptunnel"
@@ -140,6 +140,21 @@ rootfs_dir(){
   local base="$PREFIX/var/lib/proot-distro"
   local baru="$base/containers/$DISTRO/rootfs"
   local lama="$base/installed-rootfs/$DISTRO"
+
+  # Kalau keduanya ada (sisa skrip lama), pilih yang benar-benar berisi Ubuntu.
+  # containers/ bisa ada tapi kosong; installed-rootfs/ bisa sisa setengah jadi.
+  if [ -d "$baru" ] && [ -d "$lama" ]; then
+    if [ -f "$baru/etc/os-release" ] && [ -x "$baru/usr/sbin/sshd" ]; then
+      printf '%s' "$baru"; return 0
+    fi
+    if [ -f "$lama/etc/os-release" ] && [ -x "$lama/usr/sbin/sshd" ]; then
+      printf '%s' "$lama"; return 0
+    fi
+    if [ -f "$baru/etc/os-release" ]; then printf '%s' "$baru"; return 0; fi
+    if [ -f "$lama/etc/os-release" ]; then printf '%s' "$lama"; return 0; fi
+    printf '%s' "$baru"; return 0
+  fi
+
   if [ -d "$baru" ]; then printf '%s' "$baru"; return 0; fi
   if [ -d "$lama" ]; then printf '%s' "$lama"; return 0; fi
   # belum terpasang: tebak dari ada/tidaknya direktori containers
