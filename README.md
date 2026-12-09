@@ -32,7 +32,7 @@ Karena itu tidak perlu port forwarding di router dan tidak perlu IP publik.
 
 ## Instalasi
 
-Buka Termux, lalu:
+Cukup **satu berkas**. Buka Termux, lalu:
 
 ```bash
 pkg install curl -y
@@ -48,29 +48,37 @@ wget -qO setup.sh https://raw.githubusercontent.com/DONIHR/hp-ssh/main/setup.sh
 bash setup.sh
 ```
 
-Skrip akan:
+Skrip ini **idempoten dan mendeteksi sendiri** apa yang sudah ada:
 
-1. memasang paket Termux (`openssh`, `proot-distro`, `autossh`, `git`, `gh`)
-2. memasang **Ubuntu** di dalam Termux
-3. memasang OpenSSH + `git` + GitHub CLI di Ubuntu
-4. **membuat kunci SSH baru di HP ini** (kunci privat tidak pernah keluar dari HP)
-5. menulis skrip `start` / `stop` / `status` / `test` / `boot`
+| Kondisi | Yang dilakukan |
+|---|---|
+| Belum ada Ubuntu | pasang Ubuntu (±400 MB) |
+| Ubuntu sudah ada | dilewati |
+| OpenSSH sudah ada | dilewati |
+| `sshd_hp.conf` belum ada | ditulis |
+| Kunci tunnel belum ada | dibuatkan baru |
+| Dijalankan 2× atau lebih | tidak menggandakan apa pun |
 
-Skrip mendeteksi sendiri letak rootfs: `containers/<nama>/rootfs` (proot-distro
-baru) atau `installed-rootfs/<nama>` (lama).
+Jadi kalau pernah gagal di tengah jalan, cukup jalankan ulang — ia melanjutkan
+dari titik yang kurang, tanpa mengunduh ulang Ubuntu.
+
+Letak rootfs dideteksi otomatis: `containers/<nama>/rootfs` (proot-distro baru)
+atau `installed-rootfs/<nama>` (lama). Kalau keduanya ada, dipilih yang
+benar-benar berisi Ubuntu + sshd.
 
 ## Kalau gagal
 
-Jalankan diagnosa, lalu kirim seluruh outputnya:
+Skrip akan **menampilkan diagnosa otomatis**: versi, paket, kesehatan `curl`,
+layout rootfs beserta isinya, keluaran `sshd -t`, dan log terakhir.
 
-```bash
-curl -sL https://raw.githubusercontent.com/DONIHR/hp-ssh/main/cek.sh -o cek.sh
-bash cek.sh
-```
+Kirim seluruh teks itu ke admin — tidak perlu menjalankan skrip lain.
 
-`cek.sh` menampilkan: paket terpasang, kesehatan `curl`, **layout rootfs yang
-dipakai**, isi `sshd_hp.conf` beserta ukurannya, status service, public key, dan
-log terakhir.
+## Isi repo
+
+| File | Kegunaan |
+|---|---|
+| `setup.sh` | installer + perbaikan + diagnosa (satu berkas) |
+| `fix-curl.sh` | perbaiki `curl` Termux bila error "cannot locate symbol" |
 
 Di akhir, skrip menampilkan **public key** milik HP-mu. Kirim baris itu ke
 admin relay (VPS) untuk dipasang. Setelah dipasang, jalankan:

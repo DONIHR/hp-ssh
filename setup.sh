@@ -12,7 +12,7 @@
 # ══════════════════════════════════════════════════════════════════════════
 set -u
 
-VERSION="2.9"
+VERSION="3.0"
 DOMAIN="hp.dnstoreid.app"
 VPS_HOST="81.27.101.10"
 VPS_USER="hptunnel"
@@ -33,17 +33,70 @@ ok(){   printf '%s  ✔%s %s\n' "$OK" "$EN" "$*"; }
 info(){ printf '%s  →%s %s\n' "$IN" "$EN" "$*"; }
 warn(){ printf '%s  !%s %s\n' "$WR" "$EN" "$*"; }
 err(){  printf '%s  ✘%s %s\n' "$ER" "$EN" "$*"; }
-die(){  err "$*"; exit 1; }
+die(){
+  err "$*"
+  # tampilkan diagnosa supaya user cukup kirim satu layar, tanpa skrip tambahan
+  if [ "${_DIAG_DONE:-0}" = "0" ]; then
+    _DIAG_DONE=1
+    command -v diagnosa >/dev/null 2>&1 && diagnosa
+  fi
+  exit 1
+}
 
 banner(){
   printf '\n%s' "$IN"
   cat <<'EOF'
   ┌──────────────────────────────────────────────────┐
-  │   HP-SSH v2 · Android sebagai remote server      │
+  │   HP-SSH · Android sebagai remote server         │
   │   ssh root@hp.dnstoreid.app -p 2202              │
   └──────────────────────────────────────────────────┘
 EOF
   printf '%s\n' "$EN"
+}
+
+# Diagnosa otomatis: dipanggil saat gagal, supaya user tidak perlu skrip lain.
+diagnosa(){
+  printf '\n%s' "$WR"
+  echo "─────────── DIAGNOSA OTOMATIS ───────────"
+  printf '%s' "$EN"
+  echo "  versi skrip : $VERSION"
+  echo "  arsitektur  : $(uname -m)"
+  echo "  Termux      : $([ -d /data/data/com.termux ] && echo ya || echo TIDAK)"
+  echo "  termux-prefix: $PREFIX"
+  echo
+  echo "  ── paket ──"
+  for p in openssh proot-distro autossh sshpass curl git; do
+    v=$(dpkg -s "$p" 2>/dev/null | awk '/^Version:/{print $2}')
+    printf '    %-14s %s\n' "$p" "${v:-TIDAK ADA}"
+  done
+  echo "    proot-distro versi: $(proot-distro --version 2>/dev/null | head -1)"
+  echo
+  echo "  ── curl ──"
+  curl --version >/dev/null 2>&1 && echo "    ✔ $(curl --version | head -1)" \
+    || echo "    ✘ RUSAK: $(curl --version 2>&1 | head -1)"
+  echo
+  echo "  ── layout rootfs ──"
+  local b="$PREFIX/var/lib/proot-distro"
+  echo "    base: $b"
+  for p in "$b/containers/$DISTRO/rootfs" "$b/installed-rootfs/$DISTRO"; do
+    if [ -d "$p" ]; then
+      printf '    ADA  %s\n' "$p"
+      printf '         os-release: %s\n' "$(grep -m1 PRETTY_NAME "$p/etc/os-release" 2>/dev/null | cut -d'"' -f2 || echo '-')"
+      printf '         sshd       : %s\n' "$([ -x "$p/usr/sbin/sshd" ] && echo ada || echo TIDAK)"
+      printf '         sshd_hp.conf: %s\n' "$([ -f "$p/etc/ssh/sshd_hp.conf" ] && echo "$(wc -c < "$p/etc/ssh/sshd_hp.conf") bytes" || echo TIDAK ADA)"
+    else
+      printf '    --   %s (tidak ada)\n' "$p"
+    fi
+  done
+  echo
+  echo "  ── sshd -t (kalau bisa) ──"
+  proot-distro login "$DISTRO" -- /usr/sbin/sshd -t -f /etc/ssh/sshd_hp.conf 2>&1 | head -5 | sed 's/^/    /' || echo "    (tidak bisa dijalankan)"
+  echo
+  echo "  ── log terakhir ──"
+  tail -8 "$LOG" 2>/dev/null | sed 's/^/    /' || echo "    (kosong)"
+  echo "─────────────────────────────────────────"
+  echo "  Kirim seluruh teks di atas ke admin."
+  echo
 }
 
 # ──────────────────────────── 1. prasyarat ────────────────────────────
@@ -165,20 +218,25 @@ setup_distro(){
   local rd
   rd="$(rootfs_dir)"
 
-  if [ ! -d "$rd" ]; then
+  # ── TAHAP: apakah Ubuntu sudah terpasang? ──
+  if [ ! -d "$rd" ] || [ ! -f "$rd/etc/os-release" ]; then
     info "memasang Ubuntu… (±400 MB, sebaiknya WiFi)"
     proot-distro install "$DISTRO" >/dev/null 2>&1 || die "proot-distro gagal memasang Ubuntu."
     rd="$(rootfs_dir)"   # lokasi bisa berubah setelah install
   else
-    info "Ubuntu sudah ada, dilewati"
+    info "Ubuntu sudah terpasang, dilewati"
   fi
-  if [ ! -d "$rd" ]; then
+  if [ ! -d "$rd" ] || [ ! -f "$rd/etc/os-release" ]; then
     die "rootfs tidak ditemukan setelah instalasi (dicek: containers/ dan installed-rootfs/)"
   fi
   ok "rootfs: $rd"
 
-  info "menyiapkan OpenSSH + git di dalam Ubuntu…"
-  proot-distro login "$DISTRO" -- /bin/bash -lc '
+  # ── TAHAP: apakah OpenSSH sudah ada? ──
+  if [ -x "$rd/usr/sbin/sshd" ] && [ -f "$rd/etc/ssh/sshd_config" ]; then
+    info "OpenSSH sudah terpasang, dilewati"
+  else
+    info "memasang OpenSSH + git di dalam Ubuntu…"
+    proot-distro login "$DISTRO" -- /bin/bash -lc '
     export DEBIAN_FRONTEND=noninteractive TMPDIR=/tmp
     printf "#!/bin/sh\nexit 101\n" > /usr/sbin/policy-rc.d
     chmod +x /usr/sbin/policy-rc.d
@@ -239,6 +297,7 @@ setup_distro(){
     warn "---- log Ubuntu ----"
     tail -15 "$BASE/ubuntu-setup.log" 2>/dev/null | sed 's/^/     /'
     die "OpenSSH gagal disiapkan (log: $BASE/ubuntu-setup.log)"
+  fi
   fi
 }
 
