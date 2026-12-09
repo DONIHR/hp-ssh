@@ -12,7 +12,7 @@
 # ══════════════════════════════════════════════════════════════════════════
 set -u
 
-VERSION="3.0"
+VERSION="3.1"
 DOMAIN="hp.dnstoreid.app"
 VPS_HOST="81.27.101.10"
 VPS_USER="hptunnel"
@@ -240,8 +240,9 @@ setup_distro(){
     export DEBIAN_FRONTEND=noninteractive TMPDIR=/tmp
     printf "#!/bin/sh\nexit 101\n" > /usr/sbin/policy-rc.d
     chmod +x /usr/sbin/policy-rc.d
-    # /etc/ssh WAJIB ada sebelum konfigurasi ditulis, dan /run/sshd untuk privsep
-    mkdir -p /etc/ssh /run/sshd /var/run/sshd /var/log
+    # /etc/ssh WAJIB ada sebelum konfigurasi ditulis, dan /run/sshd untuk privsep.
+    # JANGAN pakai /var/run/sshd — di Ubuntu baru /var/run adalah symlink ke /run.
+    mkdir -p /etc/ssh /run/sshd /var/log
 
     if ! dpkg -s openssh-server >/dev/null 2>&1; then
       apt-get update -qq >/dev/null 2>&1 || true
@@ -251,7 +252,7 @@ setup_distro(){
     fi
 
     if ! dpkg -s openssh-server 2>/dev/null | grep -q "^Status: install ok installed"; then
-      mkdir -p /run/sshd /var/run/sshd
+      mkdir -p /run/sshd
       if ! id sshd >/dev/null 2>&1; then
         groupadd -f -g 74 sshd 2>/dev/null || true
         useradd -g sshd -u 74 -s /usr/sbin/nologin -d /run/sshd sshd 2>/dev/null || true
@@ -261,7 +262,7 @@ setup_distro(){
     fi
 
     # privsep user sshd wajib ada walau postinst dikira berhasil
-    mkdir -p /run/sshd /var/run/sshd
+    mkdir -p /run/sshd
     if ! id sshd >/dev/null 2>&1; then
       groupadd -f -g 74 sshd 2>/dev/null || true
       useradd -g sshd -u 74 -s /usr/sbin/nologin -d /run/sshd sshd 2>/dev/null || true
@@ -307,9 +308,14 @@ configure_sshd(){
   rd="$(rootfs_dir)"
   # /etc/ssh harus ada SEBELUM penulisan konfigurasi — di rootfs yang belum
   # pernah memasang openssh-server, direktori ini belum ada.
-  mkdir -p "$rd/etc/ssh" "$rd/run/sshd" "$rd/var/run/sshd" \
-           || die "tidak bisa menulis ke rootfs: $rd"
-  [ -d "$rd/etc/ssh" ] || die "direktori sshd tidak terbentuk: $rd/etc/ssh"
+  #
+  # PENTING: di Ubuntu baru /var/run adalah SYMLINK ke /run. Membuat
+  # "$rd/var/run/sshd" gagal ("File exists") karena menulis di atas symlink.
+  # Jadi cukup buat target aslinya: $rd/run/sshd.
+  mkdir -p "$rd/etc/ssh" "$rd/run/sshd" 2>/dev/null
+  [ -d "$rd/etc/ssh" ] || die "tidak bisa menulis ke rootfs: $rd/etc/ssh"
+  [ -d "$rd/run/sshd" ] || mkdir -p "$rd/run" 2>/dev/null
+  [ -d "$rd/run/sshd" ] || die "tidak bisa membuat $rd/run/sshd"
 
   # beri tahu versi Ubuntu yang benar-benar terpasang (bisa 24.04 atau lebih baru)
   if [ -r "$rd/etc/os-release" ]; then
