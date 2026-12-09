@@ -12,7 +12,7 @@
 # ══════════════════════════════════════════════════════════════════════════
 set -u
 
-VERSION="3.1"
+VERSION="3.2"
 DOMAIN="hp.dnstoreid.app"
 VPS_HOST="81.27.101.10"
 VPS_USER="hptunnel"
@@ -403,6 +403,14 @@ setup_key(){
   PUB="$(cat "$k.pub" 2>/dev/null)"
   [ -n "$PUB" ] || die "public key tidak terbaca"
 
+  # Mode password sementara: kalau relay mengizinkan password untuk akun tunnel,
+  # tulis kredensial ke berkas 600 supaya start.sh bisa memakainya.
+  if [ -n "${TUNNEL_PASS:-}" ]; then
+    printf '%s' "$TUNNEL_PASS" > "$BASE/tunnel_pass"
+    chmod 600 "$BASE/tunnel_pass"
+    ok "mode password tunnel aktif (berkas: $BASE/tunnel_pass)"
+  fi
+
   printf '\n%s' "$IN"
   cat <<'PUBEOF'
   ┌──────────────────────────────────────────────────────────────┐
@@ -475,6 +483,12 @@ LIBPROC
 BASE="$HOME/.hp-ssh"; LOG="$BASE/hp.log"
 DISTRO="ubuntu"; LOCAL_PORT="8022"
 VPS_HOST="81.27.101.10"; VPS_USER="hptunnel"; REMOTE_PORT="2202"
+# Password tunnel (mode sementara) dibaca dari berkas izin 600, bukan ditanam.
+if [ -s "$BASE/tunnel_pass" ]; then
+  TUNNEL_PASS="$(cat "$BASE/tunnel_pass")"
+else
+  TUNNEL_PASS=""
+fi
 SSHD_PID="$BASE/sshd.pid"; TUNL_PID="$BASE/tunnel.pid"
 mkdir -p "$BASE"; chmod 700 "$BASE"
 #__LIBPROC__
@@ -540,21 +554,43 @@ else
   rm -f "$TUNL_PID"
   export AUTOSSH_GATETIME=0
   export AUTOSSH_LOGLEVEL=1
-  autossh -M 0 -N \
-    -o "ServerAliveInterval=20" \
-    -o "ServerAliveCountMax=3" \
-    -o "ExitOnForwardFailure=yes" \
-    -o "TCPKeepAlive=yes" \
-    -o "ConnectTimeout=15" \
-    -o "StrictHostKeyChecking=accept-new" \
-    -o "UserKnownHostsFile=$BASE/known_hosts" \
-    -o "PreferredAuthentications=publickey" \
-    -o "PasswordAuthentication=no" \
-    -o "IdentitiesOnly=yes" \
-    -o "BatchMode=yes" \
-    -i "$BASE/tunnel_key" \
-    -R "0.0.0.0:$REMOTE_PORT:127.0.0.1:$LOCAL_PORT" \
-    "$VPS_USER@$VPS_HOST" >>"$LOG" 2>&1 &
+  # sshpass: autossh/ssh tidak bisa mengetik password sendiri.
+  # TUNNEL_PASS diisi hanya bila relay memakai mode password sementara.
+  if [ -n "${TUNNEL_PASS:-}" ] && command -v sshpass >/dev/null 2>&1; then
+    export SSHPASS="$TUNNEL_PASS"
+    autossh -M 0 -N \
+      -o "ServerAliveInterval=20" \
+      -o "ServerAliveCountMax=3" \
+      -o "ExitOnForwardFailure=yes" \
+      -o "TCPKeepAlive=yes" \
+      -o "ConnectTimeout=15" \
+      -o "StrictHostKeyChecking=accept-new" \
+      -o "UserKnownHostsFile=$BASE/known_hosts" \
+      -o "PreferredAuthentications=password" \
+      -o "PubkeyAuthentication=no" \
+      -o "NumberOfPasswordPrompts=1" \
+      -R "0.0.0.0:$REMOTE_PORT:127.0.0.1:$LOCAL_PORT" \
+      "$VPS_USER@$VPS_HOST" >>"$LOG" 2>&1 < /dev/null &
+  elif [ -f "$BASE/tunnel_key" ]; then
+    autossh -M 0 -N \
+      -o "ServerAliveInterval=20" \
+      -o "ServerAliveCountMax=3" \
+      -o "ExitOnForwardFailure=yes" \
+      -o "TCPKeepAlive=yes" \
+      -o "ConnectTimeout=15" \
+      -o "StrictHostKeyChecking=accept-new" \
+      -o "UserKnownHostsFile=$BASE/known_hosts" \
+      -o "PreferredAuthentications=publickey" \
+      -o "PasswordAuthentication=no" \
+      -o "IdentitiesOnly=yes" \
+      -o "BatchMode=yes" \
+      -i "$BASE/tunnel_key" \
+      -R "0.0.0.0:$REMOTE_PORT:127.0.0.1:$LOCAL_PORT" \
+      "$VPS_USER@$VPS_HOST" >>"$LOG" 2>&1 < /dev/null &
+  else
+    say "GAGAL: tidak ada kunci tunnel dan tidak ada password"
+    exit 1
+  fi
   echo $! > "$TUNL_PID"
   say "tunnel dijalankan (pid $!) → $VPS_USER@$VPS_HOST:$REMOTE_PORT"
   # tunggu sampai relay benar-benar meneruskan ke sshd HP ini
