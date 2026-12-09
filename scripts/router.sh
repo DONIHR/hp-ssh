@@ -14,8 +14,10 @@ case "${1:-}" in
     if alive; then echo "sudah jalan pid $(cat "$PIDF")"; exit 0; fi
     rm -f "$PIDF"
     command -v termux-wake-lock >/dev/null 2>&1 && termux-wake-lock >/dev/null 2>&1 || true
+    # browser: Chromium Termux via CDP (lintas-libc, localhost dibagi proot)
+    [ -x "$HOME/bin/chromium-cdp.sh" ] && bash "$HOME/bin/chromium-cdp.sh" start >/dev/null 2>&1 || true
     printf '[%s] start\n' "$(date '+%F %T')" >> "$LOG"
-    nohup proot-distro login ubuntu -- /bin/sh -c "cd $APP && exec /opt/node/bin/node cli.js -p $PORT -H 127.0.0.1 -n -l --skip-update" >> "$LOG" 2>&1 &
+    nohup proot-distro login ubuntu -- /bin/sh -c "export OBSCURA_CDP_ENDPOINT=http://127.0.0.1:9222; cd $APP && exec /opt/node/bin/node cli.js -p $PORT -H 127.0.0.1 -n -l --skip-update" >> "$LOG" 2>&1 &
     echo $! > "$PIDF"
     for i in $(seq 1 90); do
       c=$(h /); [ "$c" != "000" ] && { echo "siap pid $(cat "$PIDF") (http $c)"; exit 0; }

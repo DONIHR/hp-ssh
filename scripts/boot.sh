@@ -9,4 +9,5 @@ if ! curl -s -o /dev/null --max-time 3 http://127.0.0.1:9120/ 2>/dev/null; then
   mkdir -p "$HOME/.hermes/logs"
   nohup hermes gateway run >> "$HOME/.hermes/logs/gateway.log" 2>&1 &
 fi
+[ -x "$HOME/bin/chromium-cdp.sh" ] && bash "$HOME/bin/chromium-cdp.sh" start >> "$HOME/cdp-boot.log" 2>&1 || true
 [ -x "$HOME/bin/watchdog.sh" ] && { nohup bash "$HOME/bin/watchdog.sh" >> "$HOME/watchdog.out" 2>&1 & }

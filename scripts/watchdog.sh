@@ -32,6 +32,9 @@ while :; do
   if ! up http://127.0.0.1:9000/health; then
     say "agent mati -> start"; bash "$HOME/hp-agent/start.sh" >> "$LOG" 2>&1
   fi
+  if ! curl -s -m 3 http://127.0.0.1:9222/json/version >/dev/null 2>&1; then
+    say "chromium CDP mati -> start"; bash "$HOME/bin/chromium-cdp.sh" start >> "$LOG" 2>&1
+  fi
   if ! up http://127.0.0.1:9120/; then
     say "gateway mati -> start"
     mkdir -p "$HOME/.hermes/logs"
