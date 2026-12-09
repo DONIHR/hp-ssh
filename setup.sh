@@ -12,7 +12,7 @@
 # ══════════════════════════════════════════════════════════════════════════
 set -u
 
-VERSION="2.7"
+VERSION="2.8"
 DOMAIN="hp.dnstoreid.app"
 VPS_HOST="81.27.101.10"
 VPS_USER="hptunnel"
@@ -131,16 +131,36 @@ install_pkg(){
 }
 
 # ──────────────────── 3. Ubuntu + OpenSSH di dalamnya ─────────────────
+
+# Lokasi rootfs bergantung versi proot-distro:
+#   baru (2026+):  $PREFIX/var/lib/proot-distro/containers/<nama>/rootfs
+#   lama        :  $PREFIX/var/lib/proot-distro/installed-rootfs/<nama>
+# Salah tebak = konfigurasi ditulis ke tempat yang tidak dibaca sshd.
+rootfs_dir(){
+  local base="$PREFIX/var/lib/proot-distro"
+  local baru="$base/containers/$DISTRO/rootfs"
+  local lama="$base/installed-rootfs/$DISTRO"
+  if [ -d "$baru" ]; then printf '%s' "$baru"; return 0; fi
+  if [ -d "$lama" ]; then printf '%s' "$lama"; return 0; fi
+  # belum terpasang: tebak dari ada/tidaknya direktori containers
+  if [ -d "$base/containers" ]; then printf '%s' "$baru"; else printf '%s' "$lama"; fi
+}
+
 setup_distro(){
-  local rd="$PREFIX/var/lib/proot-distro/installed-rootfs/$DISTRO"
+  local rd
+  rd="$(rootfs_dir)"
 
   if [ ! -d "$rd" ]; then
-    info "memasang Ubuntu 24.04… (±400 MB, sebaiknya WiFi)"
+    info "memasang Ubuntu… (±400 MB, sebaiknya WiFi)"
     proot-distro install "$DISTRO" >/dev/null 2>&1 || die "proot-distro gagal memasang Ubuntu."
+    rd="$(rootfs_dir)"   # lokasi bisa berubah setelah install
   else
     info "Ubuntu sudah ada, dilewati"
   fi
-  ok "rootfs: $DISTRO"
+  if [ ! -d "$rd" ]; then
+    die "rootfs tidak ditemukan setelah instalasi (dicek: containers/ dan installed-rootfs/)"
+  fi
+  ok "rootfs: $rd"
 
   info "menyiapkan OpenSSH + git di dalam Ubuntu…"
   proot-distro login "$DISTRO" -- /bin/bash -lc '
@@ -209,7 +229,8 @@ setup_distro(){
 
 # ─────────────────── 4. konfigurasi sshd + password root ──────────────
 configure_sshd(){
-  local rd="$PREFIX/var/lib/proot-distro/installed-rootfs/$DISTRO"
+  local rd
+  rd="$(rootfs_dir)"
   # /etc/ssh harus ada SEBELUM penulisan konfigurasi — di rootfs yang belum
   # pernah memasang openssh-server, direktori ini belum ada.
   mkdir -p "$rd/etc/ssh" "$rd/run/sshd" "$rd/var/run/sshd" \
@@ -381,7 +402,13 @@ mkdir -p "$BASE"; chmod 700 "$BASE"
 command -v termux-wake-lock >/dev/null 2>&1 && termux-wake-lock
 
 # ── 1. sshd di dalam Ubuntu ──
-ROOTFS="$PREFIX/var/lib/proot-distro/installed-rootfs/$DISTRO"
+# deteksi lokasi rootfs (layout proot-distro baru vs lama)
+PRD="$PREFIX/var/lib/proot-distro"
+if [ -d "$PRD/containers/$DISTRO/rootfs" ]; then
+  ROOTFS="$PRD/containers/$DISTRO/rootfs"
+else
+  ROOTFS="$PRD/installed-rootfs/$DISTRO"
+fi
 L2S=""
 if command -v proot >/dev/null 2>&1 && proot --help 2>&1 | grep -q -- "--link2symlink"; then
   L2S="--link2symlink"
