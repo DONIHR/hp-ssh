@@ -3,7 +3,7 @@
 # Idempoten: aman dijalankan ulang. Tidak menyimpan token di repo/skrip.
 set -Eeuo pipefail
 
-VERSION="2026.06.09-cf1"
+VERSION="2026.06.09-cf2"
 BASE="$HOME/hp-vps"
 DISTRO="ubuntu"
 PORT="7681"
@@ -300,16 +300,25 @@ else
   : "${WEB_USER:?}" "${WEB_PASS:?}"
   msg "Mulai ttyd di 127.0.0.1:$PORT ..."
   # ttyd melayani shell Ubuntu proot sebagai 'vps'
+  # -W wajib untuk ttyd >=1.7.4 (default read-only). tanpa -W halaman terbuka tapi tidak bisa diketik.
   nohup ttyd -W -i 127.0.0.1 -p "$PORT" -c "${WEB_USER}:${WEB_PASS}" \
-    proot-distro login "$DISTRO" -- /bin/bash -l >>"$LOG" 2>&1 &
+    proot-distro login "$DISTRO" >>"$LOG" 2>&1 &
   echo $! > "$TTYD_PID"
   if wait_port "$PORT" 20; then
-    msg "ttyd OK (pid $(cat "$TTYD_PID"))"
+    msg "ttyd listen (pid $(cat "$TTYD_PID"))"
   else
-    echo "ttyd gagal listen di port $PORT. Lihat log: $LOG" >&2
-    tail -n 20 "$LOG" >&2 || true
+    echo "ttyd gagal listen di port $PORT. Log:" >&2
+    tail -n 40 "$LOG" >&2 || true
     exit 1
   fi
+  # pastikan tidak langsung mati setelah listen (command login gagal -> ttyd exit)
+  sleep 2
+  if ! pid_alive_match "$TTYD_PID" "ttyd" || ! port_open "$PORT"; then
+    echo "ttyd mati setelah start (command login gagal?). Log:" >&2
+    tail -n 60 "$LOG" >&2 || true
+    exit 1
+  fi
+  msg "ttyd OK (pid $(cat "$TTYD_PID"))"
 fi
 
 # start cloudflared
@@ -338,12 +347,18 @@ fi
 # ringkasan
 echo
 echo "=== STATUS HP-VPS ==="
-echo "ttyd       : $(pid_alive_match "$TTYD_PID" ttyd && echo "HIDUP pid $(cat "$TTYD_PID")" || echo "MATI")"
-echo "cloudflared: $(pid_alive_match "$CF_PID" cloudflared && echo "HIDUP pid $(cat "$CF_PID")" || echo "MATI")"
-echo "port lokal : $(port_open "$PORT" && echo "127.0.0.1:$PORT terbuka" || echo "tertutup")"
+echo "ttyd       : $(pid_alive_match \"$TTYD_PID\" ttyd && echo \"HIDUP pid $(cat \"$TTYD_PID\")\" || echo \"MATI\")"
+echo "cloudflared: $(pid_alive_match \"$CF_PID\" cloudflared && echo \"HIDUP pid $(cat \"$CF_PID\")\" || echo \"MATI\")"
+echo "port lokal : $(port_open \"$PORT\" && echo \"127.0.0.1:$PORT terbuka\" || echo \"tertutup\")"
 echo "log        : $LOG"
 echo "catatan    : cek log untuk 'Registered tunnel connection' = tunnel terdaftar ke Cloudflare."
 echo "             buka https://<subdomain-kamu> dari browser."
+if ! pid_alive_match "$TTYD_PID" ttyd || ! port_open "$PORT"; then
+  echo
+  echo "[GAGAL] ttyd tidak hidup. Log terakhir:" >&2
+  tail -n 60 "$LOG" >&2 || true
+  exit 1
+fi"
 START
   chmod 700 "$BASE/start.sh"
 }
