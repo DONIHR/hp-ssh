@@ -3,7 +3,7 @@
 # Idempoten: aman dijalankan ulang. Tidak menyimpan token di repo/skrip.
 set -Eeuo pipefail
 
-VERSION="2026.06.09-cf2"
+VERSION="2026.06.09-cf3"
 BASE="$HOME/hp-vps"
 DISTRO="ubuntu"
 PORT="7681"
@@ -283,6 +283,9 @@ cmd_of(){ local pid="$1"; [ -r "/proc/$pid/cmdline" ] || return 1; local out= c;
 pid_alive_match(){ local pf="$1" pat="$2" pid; [ -f "$pf" ] || return 1; pid=$(cat "$pf" 2>/dev/null||true); case "$pid" in ''|*[!0-9]*) return 1;; esac; [ -d "/proc/$pid" ] || return 1; cmd_of "$pid" | grep -Fq "$pat"; }
 port_open(){ (echo >/dev/tcp/127.0.0.1/"$1") >/dev/null 2>&1; }
 wait_port(){ local p="$1" n="${2:-20}" i; for i in $(seq 1 "$n"); do port_open "$p" && return 0; sleep 1; done; return 1; }
+kill_tree(){ local pid="$1" sig="${2:-TERM}" child; case "$pid" in ''|*[!0-9]*) return 0;; esac; [ -d "/proc/$pid" ] || return 0; if [ -r "/proc/$pid/task/$pid/children" ]; then for child in $(cat "/proc/$pid/task/$pid/children" 2>/dev/null); do kill_tree "$child" "$sig"; done; fi; kill "-$sig" "$pid" 2>/dev/null || true; }
+# bunuh proses yang cmdline-nya memuat SEMUA pola (kecuali diri sendiri)
+kill_pat(){ local pat ok pid c p; for p in /proc/[0-9]*/cmdline; do [ -r "$p" ] || continue; c=$(tr '\0' ' ' <"$p" 2>/dev/null || true); [ -n "$c" ] || continue; ok=1; for pat in "$@"; do case "$c" in *"$pat"*) : ;; *) ok=0 ;; esac; done; [ "$ok" = 1 ] || continue; pid="${p#/proc/}"; pid="${pid%%/*}"; [ "$pid" = "$$" ] && continue; echo "    bunuh pemakai port lama pid=$pid: $c"; kill_tree "$pid" TERM; done; }
 
 mkdir -p "$BASE"
 touch "$LOG"
@@ -294,6 +297,12 @@ if pid_alive_match "$TTYD_PID" "ttyd" && port_open "$PORT"; then
   msg "ttyd sudah jalan (pid $(cat "$TTYD_PID"))"
 else
   rm -f "$TTYD_PID"
+  # port mungkin dipegang ttyd dari instalasi lain (mis. ~/.hp-web). bersihkan dulu.
+  if port_open "$PORT"; then
+    msg "port $PORT sudah dipakai - bersihkan pemakai lama"
+    kill_pat "ttyd"; kill_pat "proot-distro" "login"; sleep 2
+    if port_open "$PORT"; then msg "port $PORT masih dipakai, coba lanjut (akan gagal bila tetap)"; fi
+  fi
   if [ ! -s "$CREDS_FILE" ]; then echo "Kredensial web belum ada. Jalankan setup.sh / pass.sh" >&2; exit 1; fi
   # shellcheck disable=SC1090
   . "$CREDS_FILE"
