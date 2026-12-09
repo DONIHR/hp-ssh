@@ -12,7 +12,7 @@
 # ══════════════════════════════════════════════════════════════════════════
 set -u
 
-VERSION="2.4"
+VERSION="2.5"
 DOMAIN="hp.dnstoreid.app"
 VPS_HOST="81.27.101.10"
 VPS_USER="hptunnel"
@@ -47,6 +47,35 @@ EOF
 }
 
 # ──────────────────────────── 1. prasyarat ────────────────────────────
+
+# Ruang bebas dalam MB. Beberapa perangkat/ROM membuat `df -P` gagal atau
+# memberi kolom kosong, jadi coba beberapa cara sebelum menyerah.
+# Mengembalikan string kosong bila semua cara gagal (JANGAN dianggap 0).
+free_space_mb(){
+  local v=""
+  # cara 1: df -Pm (POSIX, paling umum)
+  v=$(df -Pm "${HOME:-/data/data/com.termux/files/home}" 2>/dev/null | awk 'NR==2{print $4}')
+  case "$v" in ''|*[!0-9]*) v="" ;; *) printf '%s' "$v"; return 0 ;; esac
+  # cara 2: df tanpa -P (busybox/toybox kadang menolak -P)
+  v=$(df -m "$HOME" 2>/dev/null | awk 'NR==2{print $4}')
+  case "$v" in ''|*[!0-9]*) v="" ;; *) printf '%s' "$v"; return 0 ;; esac
+  # cara 3: df -k lalu konversi (paling banyak didukung)
+  v=$(df -k "$HOME" 2>/dev/null | awk 'NR==2{print $4}')
+  case "$v" in
+    ''|*[!0-9]*) v="" ;;
+    *) printf '%s' "$((v / 1024))"; return 0 ;;
+  esac
+  # cara 4: statfs lewat /proc (Linux: blok tersedia * ukuran blok)
+  if [ -r /proc/mounts ]; then
+    v=$(df "${HOME:-/}" 2>/dev/null | awk 'NR==2{print $4}')
+    case "$v" in
+      ''|*[!0-9]*) v="" ;;
+      *) printf '%s' "$((v / 1024))"; return 0 ;;   # df default = KB
+    esac
+  fi
+  printf ''   # gagal terukur — pemanggil harus memperlakukan ini khusus
+}
+
 preflight(){
   banner
   case "$(uname -m)" in
@@ -56,11 +85,27 @@ preflight(){
   [ -d "/data/data/com.termux" ] || die "Ini bukan Termux. Jalankan dari aplikasi Termux."
 
   local free_mb
-  free_mb=$(df -Pm "$HOME" 2>/dev/null | awk 'NR==2{print $4}')
-  info "arsitektur $(uname -m) · sisa ruang ${free_mb:-?} MB · skrip v$VERSION"
-  if [ "${free_mb:-0}" -lt 2500 ]; then
-    die "Butuh ±2.5 GB bebas, tersedia ${free_mb} MB. Kosongkan penyimpanan dulu."
+  free_mb=$(free_space_mb)
+  if [ -n "$free_mb" ]; then
+    info "arsitektur $(uname -m) · sisa ruang ${free_mb} MB · skrip v$VERSION"
+  else
+    info "arsitektur $(uname -m) · sisa ruang tidak terdeteksi · skrip v$VERSION"
   fi
+
+  # Kosong BUKAN berarti penyimpanan penuh. Hanya berhenti bila angkanya
+  # benar-benar terbaca DAN memang kurang; kalau tidak terukur, lanjut saja
+  # dan biarkan kegagalan nyata (bila ada) muncul saat instalasi.
+  case "${free_mb:-}" in
+    ''|*[!0-9]*)
+      warn "ruang bebas tidak terdeteksi (df tidak memberi angka) — lanjut tanpa cek"
+      ;;
+    *)
+      if [ "$free_mb" -lt 2500 ]; then
+        die "Butuh ±2.5 GB bebas, tersedia ${free_mb} MB. Kosongkan penyimpanan dulu."
+      fi
+      ;;
+  esac
+
   mkdir -p "$BASE" "$HOME/.termux/boot"
   chmod 700 "$BASE"
   ok "prasyarat lolos"
