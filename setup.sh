@@ -12,7 +12,7 @@
 # ══════════════════════════════════════════════════════════════════════════
 set -u
 
-VERSION="3.2"
+VERSION="3.3"
 DOMAIN="hp.dnstoreid.app"
 VPS_HOST="81.27.101.10"
 VPS_USER="hptunnel"
@@ -772,8 +772,141 @@ $pubtxt
 EOF
 }
 
+# ────────────────── 0. bersihkan sisa instalasi lama ──────────────────
+# Dijalankan paling awal supaya setup.sh selalu mulai dari kondisi bersih:
+# proses lama dimatikan, PID basi dibuang, dan rootfs duplikat dihapus.
+BERSIH_ROOTFS="${BERSIH_ROOTFS:-1}"   # 1 = hapus rootfs duplikat (hemat ~400 MB)
+bersihkan(){
+  local rd_containers="$PREFIX/var/lib/proot-distro/containers/$DISTRO/rootfs"
+  local rd_lama="$PREFIX/var/lib/proot-distro/installed-rootfs/$DISTRO"
+  local n=0
+
+  # ── 1. matikan proses HP-SSH yang masih jalan ──
+  # HANYA proses milik HP-SSH: pola cmdline harus memuat penanda kita.
+  # Jangan pakai pola lebar seperti "autossh" saja — bisa mematikan tunnel lain.
+  local p c
+  for p in $(pids_of_marker "sshd_hp.conf") $(pids_of_marker "hp-ssh/tunnel_key") \
+           $(pids_of_marker "hptunnel@"); do
+    [ -n "$p" ] || continue
+    c="$(cmd_of_proc "$p")"
+    case "$c" in
+      *"/usr/sbin/sshd -D -f /etc/ssh/sshd_hp.conf"*|*"hp-ssh/tunnel_key"*|*"hptunnel@81.27.101.10"*)
+        kill -9 "$p" 2>/dev/null && n=$((n+1)) ;;
+    esac
+  done
+  [ "$n" -gt 0 ] && info "menghentikan $n proses lama"
+
+  # ── 2. buang PID file basi ──
+  rm -f "$BASE/sshd.pid" "$BASE/tunnel.pid" 2>/dev/null
+  ok "PID file lama dibersihkan"
+
+  # ── 3. hapus rootfs duplikat: dua layout ada, sisakan yang berisi Ubuntu ──
+  if [ "$BERSIH_ROOTFS" = "1" ] && [ -d "$rd_containers" ] && [ -d "$rd_lama" ]; then
+    local buang=""
+    # simpan yang punya sshd; buang yang tidak
+    if [ -x "$rd_containers/usr/sbin/sshd" ] && [ ! -e "$rd_lama/usr/sbin/sshd" ]; then
+      buang="$rd_lama"
+    elif [ -x "$rd_lama/usr/sbin/sshd" ] && [ ! -e "$rd_containers/usr/sbin/sshd" ]; then
+      buang="$rd_containers"
+    elif [ -f "$rd_containers/etc/os-release" ] && [ ! -f "$rd_lama/etc/os-release" ]; then
+      buang="$rd_lama"
+    elif [ -f "$rd_lama/etc/os-release" ] && [ ! -f "$rd_containers/etc/os-release" ]; then
+      buang="$rd_containers"
+    fi
+    if [ -n "$buang" ]; then
+      local sz
+      sz=$(du -sm "$buang" 2>/dev/null | awk '{print $1}')
+      info "menghapus rootfs duplikat (${sz:-?} MB): $buang"
+      rm -rf "$buang" && ok "rootfs duplikat dihapus, hemat ${sz:-?} MB"
+    fi
+  fi
+
+  # ── 4. hapus berkas kerja sementara dari percobaan sebelumnya ──
+  rm -f "$BASE"/ubuntu-setup.log.bak* "$BASE"/*.tmp 2>/dev/null
+  rm -rf /tmp/hp-ssh-* /tmp/openssl-fix.* 2>/dev/null
+  ok "sisa berkas sementara dibersihkan"
+}
+
+# helper minimal (dipakai sebelum LIB_PROC ditulis ke start.sh)
+cmd_of_proc(){  local c="" a
+  [ -r "/proc/$1/cmdline" ] || return 0
+  while IFS= read -r -d '' a; do c="$c$a "; done < "/proc/$1/cmdline" 2>/dev/null
+  printf '%s' "${c% }"
+}
+pids_of_marker(){
+  local pat="$1" d pid
+  for d in /proc/[0-9]*; do
+    pid=${d#/proc/}
+    [ "$pid" = "$$" ] && continue
+    [ -r "$d/cmdline" ] || continue
+    case "$(cmd_of_proc "$pid")" in
+      *"$pat"*) printf '%s\n' "$pid" ;;
+    esac
+  done
+}
+
+# Hapus TOTAL: rootfs Ubuntu, kunci, skrip, log — lalu mulai dari nol.
+# Dipakai lewat: bash setup.sh --bersih-total
+bersih_total(){
+  warn "MODE BERSIH TOTAL — semua data HP-SSH akan dihapus"
+  local prd="$PREFIX/var/lib/proot-distro"
+
+  # konfirmasi bila interaktif
+  if [ -t 0 ]; then
+    printf '  Lanjutkan? Semua rootfs Ubuntu + kunci akan hilang. [y/N] '
+    read -r jwb
+    case "$jwb" in
+      y|Y) : ;;
+      *) err "dibatalkan"; exit 1 ;;
+    esac
+  fi
+
+  info "menghapus rootfs Ubuntu…"
+  rm -rf "$prd/containers/$DISTRO" "$prd/installed-rootfs/$DISTRO" 2>/dev/null
+  ok "rootfs dihapus"
+
+  info "menghapus kunci & konfigurasi HP-SSH…"
+  rm -rf "$BASE" 2>/dev/null
+  rm -f "$HOME/.termux/boot/hp-ssh.sh" 2>/dev/null
+  ok "kunci, password tunnel, dan skrip dihapus"
+
+  info "membersihkan cache proot-distro…"
+  rm -rf "$prd/cache/oci_layers" "$prd/cache/oci_manifests" 2>/dev/null
+  ok "cache dibersihkan"
+
+  echo
+  info "kondisi sekarang bersih — melanjutkan pemasangan dari nol"
+  echo
+}
+
 main(){
+  # ── opsi baris perintah ──
+  case "${1:-}" in
+    --bersih-total|--clean)
+      BERSIH_TOTAL=1 ;;
+    --no-bersih)
+      BERSIH_ROOTFS=0 ;;
+    -h|--help)
+      cat <<'HELP'
+  Pakai: bash setup.sh [opsi]
+
+    (tanpa opsi)     pasang / perbaiki, hapus duplikat rootfs
+    --no-bersih      jangan hapus rootfs duplikat
+    --bersih-total   hapus SEMUA (rootfs, kunci, script) lalu pasang dari nol
+    --help           tampilkan bantuan ini
+
+  Contoh:
+    bash setup.sh                 # perbaikan biasa
+    bash setup.sh --bersih-total  # mulai dari nol
+HELP
+      exit 0 ;;
+  esac
+
   preflight
+  bersihkan
+  if [ "${BERSIH_TOTAL:-0}" = "1" ]; then
+    bersih_total
+  fi
   install_pkg
   setup_distro
   configure_sshd
