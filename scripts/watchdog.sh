@@ -26,9 +26,7 @@ check_all(){
       nohup hermes gateway run >> "$HOME/.hermes/logs/gateway.log" 2>&1 &
     fi
   fi
-  if ! curl -s -m 4 http://127.0.0.1:9222/json/version >/dev/null 2>&1; then
-    say "chromium CDP mati -> start"; bash "$HOME/bin/chromium-cdp.sh" start >> "$LOG" 2>&1
-  fi
+  
   local tp; tp=$(cat "$HOME/cloudflared.pid" 2>/dev/null || true)
   if [ -z "${tp:-}" ] || [ ! -d "/proc/$tp" ]; then
     say "cloudflared mati -> start"; bash "$HOME/bin/tunnel.sh" start >> "$LOG" 2>&1
