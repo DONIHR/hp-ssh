@@ -19,7 +19,7 @@ case "${1:-}" in
     command -v termux-wake-lock >/dev/null 2>&1 && termux-wake-lock >/dev/null 2>&1 || true
     # browser (opsional): jalankan ~/bin/chromium-cdp.sh start bila perlu login web provider
     printf '[%s] start\n' "$(date '+%F %T')" >> "$LOG"
-    nohup proot-distro login ubuntu -- /bin/sh -c "export OBSCURA_CDP_ENDPOINT=http://127.0.0.1:9222; cd $APP && exec /opt/node/bin/node cli.js -p $PORT -H 127.0.0.1 -n -l --skip-update" >> "$LOG" 2>&1 &
+    nohup proot-distro login ubuntu -- /bin/sh -c "export OBSCURA_CDP_ENDPOINT=http://127.0.0.1:9222; export DISABLE_BACKGROUND_TOKEN_REFRESH=1; export NODE_OPTIONS=--max-old-space-size=1024; cd $APP && exec /opt/node/bin/node cli.js -p $PORT -H 127.0.0.1 -n -l --skip-update" >> "$LOG" 2>&1 &
     echo $! > "$PIDF"
     for i in $(seq 1 90); do
       c=$(h /); [ "$c" != "000" ] && { echo "siap pid $(cat "$PIDF") (http $c)"; exit 0; }
