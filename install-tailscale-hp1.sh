@@ -34,9 +34,16 @@ passwd
 # 3. Nyalakan sshd dan buat autostart saat HP reboot
 echo ""
 echo "[3/3] Menyalakan sshd (port 8022)..."
+# Buat host key dulu kalau belum ada, kalau tidak sshd diam-diam gagal.
+ssh-keygen -A 2>/dev/null || true
 # Idempotent: kalau sshd sudah jalan, jangan gagal (set -e) — lanjut saja.
-sshd 2>/dev/null || echo "sshd sudah jalan, atau port 8022 sudah dipakai — lanjut."
-sv-enable sshd
+sshd 2>&1 || echo "sshd sudah jalan, atau port 8022 sudah dipakai — lanjut."
+sleep 1
+pgrep -a sshd || echo "PERINGATAN: sshd tidak terlihat di pgrep, cek manual dengan: sshd"
+# sv-enable sering gagal dengan "unable to change to service directory"
+# kalau direktori service belum ada — jangan sampai itu membunuh script (set -e).
+mkdir -p "$PREFIX/var/service" 2>/dev/null || true
+sv-enable sshd 2>&1 || echo "sv-enable gagal (tidak fatal) — autostart lewat Termux:Boot di bawah tetap dibuat."
 
 # Autostart sshd setelah restart (butuh aplikasi Termux:Boot dari F-Droid)
 mkdir -p "$HOME/.termux/boot"
