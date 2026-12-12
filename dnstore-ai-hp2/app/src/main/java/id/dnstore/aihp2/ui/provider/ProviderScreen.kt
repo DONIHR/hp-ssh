@@ -157,7 +157,7 @@ fun ProviderScreen(onBack: () -> Unit) {
             item { Text("Model tersedia", style = MaterialTheme.typography.titleLarge) }
             items(models) { model ->
                 Card(
-                    Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(
                         containerColor = if (model.id == selected)
                             MaterialTheme.colorScheme.primaryContainer

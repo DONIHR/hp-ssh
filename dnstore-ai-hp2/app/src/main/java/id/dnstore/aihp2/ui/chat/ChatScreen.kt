@@ -108,7 +108,7 @@ fun ChatScreen(viewModel: ChatViewModel, onOpenProvider: () -> Unit) {
         }
         state.error?.let { err ->
             Card(
-                Modifier.fillMaxWidth().padding(12.dp),
+                modifier = Modifier.fillMaxWidth().padding(12.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
             ) {
                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
