@@ -19,3 +19,16 @@ Status: mulai 2026-12-20
   - dnmail.tgz (1M) belum
 - 9router HP: NATIVE Termux 0.6.3 (npm -g), driver node:sqlite, DB VPS, rout-hp 307. router.sh ditulis ulang (native, pty). Backup lama ~/.9router-proot-bak
 - Hermes HP: paket APT Termux hermes-agent 0.23.6~canary (bukan git) -> rencana ganti isi app/ dengan source v0.23.5 dari VPS, pakai venv+tools bawaan
+
+## SELESAI (inti) 2026-12-21 01:30 WIB
+- 9router HP: NATIVE Termux 0.6.3 (latest; VPS 0.6.1), driver node:sqlite, DB+auth+jwt+machine-id+dashboard-password dari VPS. rout-hp 307, chat 200. router.sh native+pty. Backup: ~/.9router-proot-bak, ~/.9router (proot lama)
+- Hermes HP: v0.23.5 (dari 0.23.6~canary APT). app/ diganti source v0.23.5 VPS (backup app.bak-canary). state VPS: state.db(+wal) 454M, sessions 57M, skills 98M, attachments, uploads, memories, cron, kanban, plugins, secrets, .env, .dashboard-password. public_url -> hermes-hp. webapp dibangun ulang (dist-webapp). gateway 302. Backup ~/.hermes-bak-canary
+- Bot dns-api-store: src/public/data (store.db 55M) + .env VPS; node_modules lama dipakai ulang; node_modules 3000/3001 200; bot-hp 200. DISABLE_BOT=true (cegah 409 dgn VPS). Backup ~/bot-bak-vps
+- dnmail: file+database (137 mail, 26 alamat) pindah; 3220 200; SMTP_PORT=2525 (port 25 mustahil non-root). Hostname baru mail-hp.dnstoreid.app (tunnel b42e13de ingress + CNAME) -> 200
+- Push: DONIHR/hp-ssh 2f28176
+
+## BELUM / KEPUTUSAN USER
+- openclaw (claw.dnstoreid.app, 18789, ~/.openclaw 953M) belum
+- dl statik (/var/www/dl -> dl.dnstoreid.app) belum
+- listen.dnstoreid.app (3001 endpoints), browser (noVNC 6080), post (18080), up (10022) belum
+- Bot Telegram HP masih DISABLE_BOT=true; aktifkan saat cutover berhenti bot VPS
