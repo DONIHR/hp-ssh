@@ -32,3 +32,9 @@ Status: mulai 2026-12-20
 - dl statik (/var/www/dl -> dl.dnstoreid.app) belum
 - listen.dnstoreid.app (3001 endpoints), browser (noVNC 6080), post (18080), up (10022) belum
 - Bot Telegram HP masih DISABLE_BOT=true; aktifkan saat cutover berhenti bot VPS
+
+## Sandbox Altare (SKIP atas permintaan user)
+- us-pdx01.altare.global:25795 root / host 1ba4c419950b, akses dari VPS lewat WARP SOCKS usque 127.0.0.1:1081 (egress VPS blokir 25795)
+- proot sandbox, altare-sshd shell-only; -L dan -R ditolak; hanya port 25795 masuk; egress 443/22 OK
+- kuota cgroup 1.25 vCPU / 4 GiB (nproc 32 = host, load host 17-21) -> tidak untuk build/sweep
+- password di /root/.hermes/secrets/altare-sandbox.pass (600)
