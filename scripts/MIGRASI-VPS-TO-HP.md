@@ -47,3 +47,10 @@ Status: mulai 2026-12-20
 - Pengumuman Telegram: @g_dnstoreid + @dnstoreid_channel (ok)
 - VPS: dns-api-store stop+disable; nginx router/listen.dnstoreid.app -> 302 https://dnstoreid.tech (backup /root/nginx-backup-migrate)
 - HP bot: DISABLE_BOT=false -> polling aktif
+
+## Final sync + bersih-bersih 2026-12-21
+- sqlite .backup state.db (464M, 82 sesi / 58.256 pesan) -> HP: state.db diganti, cwd sesi /root->$HOME, gateway restart, lokal 302
+- Bersih: proot ubuntu (2.3G), .hermes-bak-canary (1.5G), app.bak-canary (1.4G), bot-bak-vps (178M), tarball migrasi (0.5G), .hermes/cache (0.8G), pre-final-bak (464M) => disk 21G->14G terpakai (37G sisa)
+- Tuning bot: probe katalog 1j->6j (CATALOG_PROBE_HOURS), speed check 2m->10m (SPEED_CHECK_MS)
+- Semua lokal 200/302/307; publik dnstoreid.tech/bot/hermes/rout/mail/hp/cmd OK
+- VPS hermes-gateway.service (systemd --user) dijadwalkan stop+disable
