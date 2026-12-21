@@ -38,3 +38,12 @@ Status: mulai 2026-12-20
 - proot sandbox, altare-sshd shell-only; -L dan -R ditolak; hanya port 25795 masuk; egress 443/22 OK
 - kuota cgroup 1.25 vCPU / 4 GiB (nproc 32 = host, load host 17-21) -> tidak untuk build/sweep
 - password di /root/.hermes/secrets/altare-sandbox.pass (600)
+
+## Migrasi domain 2026-12-21
+- Tunnel HP + DNS baru: bot.dnstoreid.com(3000), hermes.dnstoreid.com(9120), rout.dnstoreid.com(20128), mail.dnstoreid.com(3220), hp.dnstoreid.com(7681), cmd.dnstoreid.com(9000), dnstoreid.tech + www(3000)
+- Bot/webapp base URL -> https://dnstoreid.tech (env WEBAPP_URL/GATEWAY_BASE_URL + fallback di src/bot.js; backup bot.js.bak-domain)
+- Hermes public_url -> https://hermes.dnstoreid.com
+- Banner webapp (dismiss X, localStorage dns_domain_banner_v1) di public/index.html
+- Pengumuman Telegram: @g_dnstoreid + @dnstoreid_channel (ok)
+- VPS: dns-api-store stop+disable; nginx router/listen.dnstoreid.app -> 302 https://dnstoreid.tech (backup /root/nginx-backup-migrate)
+- HP bot: DISABLE_BOT=false -> polling aktif
